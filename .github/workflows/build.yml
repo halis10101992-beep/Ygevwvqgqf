@@ -1,8 +1,8 @@
-name: Build Minecraft Mod (Java 21)
+name: Build Yüzsüz Misafir Mod
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
@@ -10,322 +10,33 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Repo dosyalarını al
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Java 21 kur
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: ZIP dosyasını çıkar
-        run: |
-          rm -rf extracted
-          unzip -o "yuzsuz_misafir-multiloader-template (1).zip" -d extracted
-          cp -r extracted/yuzsuz_misafir-multiloader-template/common ./
-          cp -r extracted/yuzsuz_misafir-multiloader-template/fabric ./
-          cp -r extracted/yuzsuz_misafir-multiloader-template/neoforge ./
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
-      - name: Beyin sagligi, halusinasyon ve jumpscare siniflarini yaz
-        run: |
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/SanityManager.java
-          package com.yuzsuzmisafir;
+      - name: Build mod JARs
+        run: ./gradlew build
 
-          public class SanityManager {
-              private int sanity = 100;
-              private String activeHallucination = "NONE";
-              private int hallucinationIntensity = 0;
+      - name: Upload standalone Fabric JAR for CurseForge
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuzsuz-misafir-fabric-jar
+          path: fabric/build/libs/fabric-0.1.0.jar
+          if-no-files-found: error
 
-              public void drainSanity(int amount, String reason) {
-                  this.sanity = Math.max(0, this.sanity - amount);
-                  updateHallucinationState(reason);
-                  Constants.LOG.info("Beyin sagligi dustu (-{}): {} | Kalan: {} | Halusinasyon: {}",
-                          amount, reason, this.sanity, this.activeHallucination);
-              }
-
-              public void recoverSanity(int amount, boolean safeZone) {
-                  if (!safeZone && this.sanity < 40) {
-                      return;
-                  }
-                  this.sanity = Math.min(100, this.sanity + amount);
-                  updateHallucinationState("RECOVERY");
-              }
-
-              public void updateHallucinationState(String triggerSource) {
-                  if (sanity >= 70) {
-                      this.hallucinationIntensity = 0;
-                      this.activeHallucination = "DISTANT_SHADOW_ONLY";
-                  } else if (sanity >= 40) {
-                      this.hallucinationIntensity = 1;
-                      this.activeHallucination = "CORNER_GLIMPSE_AND_BICYCLE_BELL";
-                  } else if (sanity >= 15) {
-                      this.hallucinationIntensity = 2;
-                      this.activeHallucination = "FAKE_LANTERNS_AND_FOOTSTEPS";
-                  } else {
-                      this.hallucinationIntensity = 3;
-                      this.activeHallucination = "PERIPHERAL_SHADOWS_AND_FACELESS_FLASH";
-                  }
-              }
-
-              public int getSanity() {
-                  return sanity;
-              }
-
-              public String getActiveHallucination() {
-                  return activeHallucination;
-              }
-
-              public int getHallucinationIntensity() {
-                  return hallucinationIntensity;
-              }
-          }
-          EOF
-
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/FacelessGuestEntity.java
-          package com.yuzsuzmisafir.entity;
-
-          public class FacelessGuestEntity {
-              private boolean visible = false;
-              private double distanceToPlayer = 30.0;
-              private String currentState = "HIDDEN";
-              private boolean jumpscareTriggered = false;
-              private String jumpscareType = "NONE";
-
-              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance, int hauntLevel, int sanity) {
-                  this.distanceToPlayer = playerDistance;
-                  this.jumpscareTriggered = false;
-                  this.jumpscareType = "NONE";
-
-                  if (!isNight || villagePurified) {
-                      this.visible = false;
-                      this.currentState = "HIDDEN";
-                      return;
-                  }
-
-                  this.visible = true;
-
-                  if (playerDistance <= 4.0) {
-                      this.currentState = "JUMPSCARE_CLOSE_AMBUSH";
-                      this.jumpscareTriggered = true;
-                      this.jumpscareType = sanity < 40 ? "SCREAM_AND_BLACKOUT_FLASH" : "SUDDEN_FACELESS_STARE";
-                  } else if (playerDistance <= 6.0) {
-                      this.currentState = "WHISPER_AND_VANISH";
-                  } else if (playerDistance <= 18.0 + (hauntLevel * 2.0)) {
-                      this.currentState = "STALKING";
-                      if (sanity < 30 && playerDistance <= 10.0) {
-                          this.jumpscareTriggered = true;
-                          this.jumpscareType = "CORRIDOR_CORNER_POPUP";
-                      }
-                  } else {
-                      this.currentState = "WATCHING_FROM_AFAR";
-                  }
-              }
-
-              public boolean isVisible() { return visible; }
-              public double getDistanceToPlayer() { return distanceToPlayer; }
-              public String getCurrentState() { return currentState; }
-              public boolean isJumpscareTriggered() { return jumpscareTriggered; }
-              public String getJumpscareType() { return jumpscareType; }
-          }
-          EOF
-
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/GhostBicycleEntity.java
-          package com.yuzsuzmisafir.entity;
-
-          public class GhostBicycleEntity {
-              private boolean spinning = false;
-              private float wheelAngle = 0.0f;
-              private boolean bellRinging = false;
-              private boolean jumpscareTriggered = false;
-
-              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance, int sanity) {
-                  this.jumpscareTriggered = false;
-
-                  if (!isNight || villagePurified) {
-                      this.spinning = false;
-                      this.bellRinging = false;
-                      return;
-                  }
-
-                  this.spinning = playerDistance <= 25.0;
-                  this.bellRinging = playerDistance <= 10.0;
-
-                  if (this.spinning) {
-                      this.wheelAngle = (this.wheelAngle + 15.0f) % 360.0f;
-                  }
-
-                  if (playerDistance <= 4.5 && sanity < 65) {
-                      this.jumpscareTriggered = true;
-                  }
-              }
-
-              public boolean isSpinning() { return spinning; }
-              public float getWheelAngle() { return wheelAngle; }
-              public boolean isBellRinging() { return bellRinging; }
-              public boolean isJumpscareTriggered() { return jumpscareTriggered; }
-          }
-          EOF
-
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/block/RitualAltarBlock.java
-          package com.yuzsuzmisafir.block;
-
-          import com.yuzsuzmisafir.Constants;
-          import com.yuzsuzmisafir.HauntingManager;
-
-          public class RitualAltarBlock {
-              private boolean altarJumpscare = false;
-
-              public String interact(HauntingManager manager) {
-                  this.altarJumpscare = false;
-
-                  if (manager.isRitualCompleted()) {
-                      return "Sunak artik sakin. Koyun uzerindeki lanet kaldirildi.";
-                  }
-                  if (manager.canPerformRitual()) {
-                      return manager.completeRitual();
-                  }
-
-                  this.altarJumpscare = true;
-                  int remaining = Constants.REQUIRED_CLUES - manager.getCollectedClues();
-                  return "Sunak ters tepti! Henuz tum ipuclarini toplamadim! Kalan not: " + remaining;
-              }
-
-              public boolean isAltarJumpscare() {
-                  return altarJumpscare;
-              }
-
-              public boolean tryActivate(HauntingManager manager) {
-                  if (manager.canPerformRitual()) {
-                      manager.completeRitual();
-                      return true;
-                  }
-                  return false;
-              }
-          }
-          EOF
-
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/HauntingManager.java
-          package com.yuzsuzmisafir;
-
-          import com.yuzsuzmisafir.entity.FacelessGuestEntity;
-          import com.yuzsuzmisafir.entity.GhostBicycleEntity;
-          import java.util.HashSet;
-          import java.util.Set;
-
-          public class HauntingManager {
-              private final Set<Integer> collectedClueIds = new HashSet<>();
-              private final SanityManager sanityManager = new SanityManager();
-              private boolean ritualCompleted = false;
-              private int hauntLevel = 1;
-
-              public String collectClue(int clueId) {
-                  if (ritualCompleted) {
-                      return "Lanet zaten kalkti. Koy artik huzur icinde.";
-                  }
-                  if (collectedClueIds.contains(clueId)) {
-                      return "Bu ipucu notunu (" + clueId + "/6) zaten okudun.";
-                  }
-                  collectedClueIds.add(clueId);
-                  hauntLevel = Math.min(6, 1 + collectedClueIds.size());
-                  sanityManager.drainSanity(10, "CLUE_NOTE_" + clueId);
-
-                  Constants.LOG.info("Ipucu toplandi: {}/{} | Lanet: {} | Beyin Sagligi: {}",
-                          collectedClueIds.size(), Constants.REQUIRED_CLUES, hauntLevel, sanityManager.getSanity());
-                  return "Ipucu " + collectedClueIds.size() + "/6 toplandi! Beyin Sagligi: "
-                          + sanityManager.getSanity() + " | Halusinasyon: " + sanityManager.getActiveHallucination();
-              }
-
-              public String tickNightCycle(boolean isNight, double playerDistance, FacelessGuestEntity guest, GhostBicycleEntity bicycle) {
-                  guest.updateBehavior(isNight, ritualCompleted, playerDistance, hauntLevel, sanityManager.getSanity());
-                  bicycle.updateBehavior(isNight, ritualCompleted, playerDistance, sanityManager.getSanity());
-
-                  if (!isNight || ritualCompleted) {
-                      sanityManager.recoverSanity(2, true);
-                      return "Koy sessiz ve guvenli. Beyin Sagligi: " + sanityManager.getSanity();
-                  }
-
-                  if (guest.isJumpscareTriggered()) {
-                      sanityManager.drainSanity(25, "FACELESS_JUMPSCARE_" + guest.getJumpscareType());
-                      return "JUMPSCARE! (" + guest.getJumpscareType() + ") Beyin Sagligi: "
-                              + sanityManager.getSanity() + " | Halusinasyon: " + sanityManager.getActiveHallucination();
-                  }
-
-                  if (bicycle.isJumpscareTriggered()) {
-                      sanityManager.drainSanity(18, "GHOST_BICYCLE_JUMPSCARE");
-                      return "JUMPSCARE! Hayalet Bisiklet tam yaninda belirip zil caldi! Beyin Sagligi: "
-                              + sanityManager.getSanity();
-                  }
-
-                  if (bicycle.isBellRinging()) {
-                      sanityManager.drainSanity(5, "GHOST_BICYCLE_BELL");
-                      return "Hayalet Bisiklet'in zili caliyor! Halusinasyon: " + sanityManager.getActiveHallucination()
-                              + " | Beyin Sagligi: " + sanityManager.getSanity();
-                  }
-
-                  if (guest.isVisible()) {
-                      sanityManager.drainSanity(4, "FACELESS_STARE");
-                      return "Gece coktu — Yuzsuz Misafir: "
-                              + guest.getCurrentState() + " | Beyin Sagligi: " + sanityManager.getSanity()
-                              + " | Halusinasyon: " + sanityManager.getActiveHallucination();
-                  }
-
-                  return "Karanlik sokaklar sessiz. Beyin Sagligi: " + sanityManager.getSanity();
-              }
-
-              public int getCollectedClues() { return collectedClueIds.size(); }
-              public int getHauntLevel() { return ritualCompleted ? 0 : hauntLevel; }
-              public int getSanity() { return sanityManager.getSanity(); }
-              public String getActiveHallucination() { return sanityManager.getActiveHallucination(); }
-
-              public boolean canPerformRitual() {
-                  return !ritualCompleted && collectedClueIds.size() >= Constants.REQUIRED_CLUES;
-              }
-
-              public String completeRitual() {
-                  ritualCompleted = true;
-                  hauntLevel = 0;
-                  sanityManager.recoverSanity(100, true);
-                  Constants.LOG.info("Rituel tamamlandi! Simsek cakti ve Yuzsuz Misafir yok oldu.");
-                  return "Rituel tamamlandi! Sunak uzerinde simsek cakti, sis dagildi ve koyun laneti kalkti.";
-              }
-
-              public boolean isRitualCompleted() { return ritualCompleted; }
-          }
-          EOF
-
-      - name: Alt modul build.gradle dosyalarini olustur
-        run: |
-          printf '%s\n' \
-            "dependencies {" \
-            "    compileOnly 'org.slf4j:slf4j-api:2.0.9'" \
-            "}" \
-            > common/build.gradle
-          printf '%s\n' \
-            "dependencies {" \
-            "    implementation project(':common')" \
-            "    compileOnly 'org.slf4j:slf4j-api:2.0.9'" \
-            "    compileOnly 'net.fabricmc:fabric-loader:0.16.0'" \
-            "}" \
-            "processResources {" \
-            "    inputs.property 'version', project.version" \
-            "    filesMatching('fabric.mod.json') {" \
-            "        expand 'version': project.version" \
-            "    }" \
-            "}" \
-            "jar {" \
-            "    duplicatesStrategy = DuplicatesStrategy.EXCLUDE" \
-            "    from project(':common').sourceSets.main.output" \
-            "}" \
-            > fabric/build.gradle
-
-      - name: Derle (Common ve Fabric)
-        run: gradle :common:build :fabric:build --no-daemon
-
-      - name: Derlenen JAR dosyalarini yukle
+      - name: Upload full build jars archive
         uses: actions/upload-artifact@v4
         with:
           name: yuzsuz-misafir-jars
           path: |
-            fabric/build/libs/*.jar
-            common/build/libs/*.jar
+            fabric/build/libs/fabric-0.1.0.jar
+            common/build/libs/common-0.1.0.jar
+          if-no-files-found: error
