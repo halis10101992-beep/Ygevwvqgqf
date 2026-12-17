@@ -3,6 +3,9 @@ package com.yuzsuzmisafir.mod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.GlassBlock;
+import net.minecraft.block.PaneBlock;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.player.PlayerEntity;
@@ -21,6 +24,8 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.TypedActionResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +38,6 @@ public class YuzsuzMisafirRadley implements ModInitializer {
     public static final String MOD_ID = "yuzsuzmisafir";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-    // Korku ve Ritüel Eşyaları
     public static final Item FENER_MUSKASI = registerItem("fener_muskasi",
             new FenerMuskasiItem(new Item.Settings().maxCount(1).rarity(Rarity.RARE)));
 
@@ -46,9 +50,10 @@ public class YuzsuzMisafirRadley implements ModInitializer {
     public static final Item RITUEL_MUMU = registerItem("rituel_mumu",
             new RituelMumuItem(new Item.Settings().maxCount(4).rarity(Rarity.EPIC)));
 
-    // Oyuncu başına misafir takip sayacı (0 -> 100) ve ritüel ilerlemesi (0 -> 3)
     private static final Map<UUID, Integer> MISAFIR_YAKINLIGI = new HashMap<>();
     private static final Map<UUID, Integer> RITUEL_ASAMASI = new HashMap<>();
+    private static final Map<UUID, Boolean> CAMDA_IZLIYOR = new HashMap<>();
+    private static final Map<UUID, Integer> KAYBOLMA_SURESI = new HashMap<>();
 
     private static Item registerItem(String name, Item item) {
         return Registry.register(Registries.ITEM, Identifier.of(MOD_ID, name), item);
@@ -56,7 +61,7 @@ public class YuzsuzMisafirRadley implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        LOGGER.info("Yuzsuz Misafir 0.2.0 baslatildi - Ritueller ve gece varliklari aktif!");
+        LOGGER.info("Yuzsuz Misafir 0.2.0 baslatildi - Camdan izleme, ritueller ve gece varliklari aktif!");
 
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> {
             entries.add(FENER_MUSKASI);
@@ -77,11 +82,47 @@ public class YuzsuzMisafirRadley implements ModInitializer {
         UUID id = player.getUuid();
         int yakinlik = MISAFIR_YAKINLIGI.getOrDefault(id, 0);
         int rituel = RITUEL_ASAMASI.getOrDefault(id, 0);
+        int kaybolmaSuresi = KAYBOLMA_SURESI.getOrDefault(id, 0);
 
         boolean isNight = !world.isDay();
         boolean isDark = world.getLightLevel(player.getBlockPos()) < 7;
         boolean muskaAktif = player.getMainHandStack().isOf(FENER_MUSKASI)
                 || player.getOffHandStack().isOf(FENER_MUSKASI);
+
+        if (kaybolmaSuresi > 0) {
+            KAYBOLMA_SURESI.put(id, kaybolmaSuresi - 1);
+            CAMDA_IZLIYOR.put(id, false);
+        }
+
+        if (world.getTime() % 20 == 0 && !muskaAktif) {
+            BlockPos camPos = yakinCamBul(player, world);
+            boolean camdaIzliyor = CAMDA_IZLIYOR.getOrDefault(id, false);
+
+            if (camPos != null && (isNight || isDark) && kaybolmaSuresi == 0 && yakinlik >= 25) {
+                if (!camdaIzliyor) {
+                    CAMDA_IZLIYOR.put(id, true);
+                    world.playSound(null, camPos, SoundEvents.BLOCK_GLASS_STEP,
+                            SoundCategory.AMBIENT, 0.7f, 0.65f);
+                }
+
+                if (oyuncuYoneBakiyorMu(player, Vec3d.ofCenter(camPos))) {
+                    CAMDA_IZLIYOR.put(id, false);
+                    KAYBOLMA_SURESI.put(id, 140);
+                    yakinlik = Math.max(0, yakinlik - 12);
+                    MISAFIR_YAKINLIGI.put(id, yakinlik);
+                    world.playSound(null, camPos, SoundEvents.ENTITY_ENDERMAN_TELEPORT,
+                            SoundCategory.HOSTILE, 0.75f, 1.25f);
+                    player.sendMessage(Text.literal("Baktığını fark etti ve camın arkasından geri kayboldu!")
+                            .formatted(Formatting.GOLD, Formatting.ITALIC), true);
+                } else {
+                    player.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, 45, 0, false, false, true));
+                    player.sendMessage(Text.literal("Camdan biri seni izliyor... Bakarsan kaçacak.")
+                            .formatted(Formatting.GRAY), true);
+                }
+            } else if (camdaIzliyor) {
+                CAMDA_IZLIYOR.put(id, false);
+            }
+        }
 
         if (world.getTime() % 40 == 0) {
             if (isNight || isDark) {
@@ -92,21 +133,41 @@ public class YuzsuzMisafirRadley implements ModInitializer {
             }
             MISAFIR_YAKINLIGI.put(id, yakinlik);
 
-            // 1. Yüzsüz Gölgelik: Karanlık/gece yakınlık 35+ olduğunda gölge ve karanlık baskısı kurar
             if (yakinlik >= 35 && (isDark || isNight) && !muskaAktif) {
                 tetikleYuzsuzGolgelik(player, world, yakinlik);
             }
 
-            // 2. Fısıltısız Gezgini: Yakınlık 60+ olduğunda sessiz/hızlı takip ve yavaşlatma/gerilim verir
             if (yakinlik >= 60 && !muskaAktif) {
                 tetikleFısıltısızGezgini(player, world, yakinlik);
             }
 
-            // 3. Aynalı Nöbetçi: Yakınlık 80+ veya ritüel aşaması aktifken gözetleme ve ağır uyarı verir
             if ((yakinlik >= 80 || rituel >= 1) && !muskaAktif) {
                 tetikleAynaliNobetci(player, world, yakinlik, rituel);
             }
         }
+    }
+
+    private BlockPos yakinCamBul(ServerPlayerEntity player, World world) {
+        BlockPos merkez = player.getBlockPos();
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dy = -1; dy <= 3; dy++) {
+                for (int dz = -6; dz <= 6; dz++) {
+                    BlockPos aday = merkez.add(dx, dy, dz);
+                    BlockState state = world.getBlockState(aday);
+                    if (state.getBlock() instanceof GlassBlock || state.getBlock() instanceof PaneBlock) {
+                        return aday;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean oyuncuYoneBakiyorMu(ServerPlayerEntity player, Vec3d hedef) {
+        Vec3d goz = player.getEyePos();
+        Vec3d bakis = player.getRotationVec(1.0f).normalize();
+        Vec3d yon = hedef.subtract(goz).normalize();
+        return bakis.dotProduct(yon) > 0.88;
     }
 
     private void tetikleYuzsuzGolgelik(ServerPlayerEntity player, World world, int yakinlik) {
@@ -133,7 +194,6 @@ public class YuzsuzMisafirRadley implements ModInitializer {
                 .formatted(Formatting.DARK_RED, Formatting.BOLD), true);
     }
 
-    // Ritüel Eşyası: Ritüel Mumu (3 aşamalı ritüeli ilerletir, 3/3 olunca misafiri bastırır)
     private static class RituelMumuItem extends Item {
         public RituelMumuItem(Settings settings) {
             super(settings);
@@ -171,7 +231,6 @@ public class YuzsuzMisafirRadley implements ModInitializer {
         }
     }
 
-    // 1. Korku Eşyası: Fener Muskası
     private static class FenerMuskasiItem extends Item {
         public FenerMuskasiItem(Settings settings) {
             super(settings);
@@ -196,7 +255,6 @@ public class YuzsuzMisafirRadley implements ModInitializer {
         }
     }
 
-    // 2. Korku Eşyası: Korku Pusulası
     private static class KorkuPusulasıItem extends Item {
         public KorkuPusulasıItem(Settings settings) {
             super(settings);
@@ -218,7 +276,6 @@ public class YuzsuzMisafirRadley implements ModInitializer {
         }
     }
 
-    // 3. Korku Eşyası: Uyku İksiri
     private static class UykuIksiriItem extends Item {
         public UykuIksiriItem(Settings settings) {
             super(settings);
@@ -233,15 +290,4 @@ public class YuzsuzMisafirRadley implements ModInitializer {
                 user.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 240, 0, false, false, true));
                 world.playSound(null, user.getBlockPos(), SoundEvents.ENTITY_GENERIC_DRINK,
                         SoundCategory.PLAYERS, 0.9f, 1.0f);
-                user.sendMessage(Text.literal("Uyku İksiri içildi. Misafir izi silindi ve sinirlerin yatıştı.")
-                        .formatted(Formatting.GREEN), true);
-
-                if (!user.getAbilities().creativeMode) {
-                    stack.decrement(1);
-                }
-                user.getItemCooldownManager().set(this, 60);
-            }
-            return new TypedActionResult<>(ActionResult.SUCCESS, stack);
-        }
-    }
-}
+                user.sendMessage(Text.literal("Uyku İksiri içildi. Misafir iz
