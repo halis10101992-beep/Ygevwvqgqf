@@ -1,11 +1,24 @@
-pluginManagement {
-    repositories {
-        gradlePluginPortal()
-        mavenCentral()
-        maven { url = 'https://maven.fabricmc.net/' }
-        maven { url = 'https://maven.neoforged.net/releases/' }
+package com.yuzsuzmisafir.mod;
+
+import net.fabricmc.api.ModInitializer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+
+public class YuzsuzMisafirRadley implements ModInitializer {
+    public static final String MOD_ID = "yuzsuzmisafir";
+    public static final String TRACK_NAME = "Chase Atlantic - Radley";
+
+    @Override
+    public void onInitialize() {
+        System.out.println("[" + MOD_ID + "] Loaded: " + TRACK_NAME);
+    }
+
+    public static void triggerRadleyEncounter(ServerPlayerEntity player) {
+        if (player != null && !player.getWorld().isClient() && player.getWorld().isNight()) {
+            player.sendMessage(Text.literal("§8[" + TRACK_NAME + "] §7Karanlıkta bir şeyler kıpırdıyor..."), false);
+            player.playSound(SoundEvents.ENTITY_WARDEN_HEARTBEAT, SoundCategory.HOSTILE, 0.85f, 0.9f);
+        }
     }
 }
-
-rootProject.name = 'yuzsuz_misafir'
-include 'common', 'fabric', 'neoforge'
