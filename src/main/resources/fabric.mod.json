@@ -1,12 +1,13 @@
 {
   "schemaVersion": 1,
   "id": "yuzsuzmisafir",
-  "version": "0.1.0",
+  "version": "${version}",
   "name": "Yüzsüz Misafir",
-  "description": "Karanlık ve gece gerilimi temalı Fabric korku modu.",
+  "description": "Karanlıkta yakınlık artışı, camdan izleme, ritüel mumu ve gece varlıklarıyla gerilim yaratan Fabric 1.21.1 korku modu.",
   "authors": [
-    "YuzsuzMisafir"
+    "Radley"
   ],
+  "contact": {},
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
@@ -15,8 +16,9 @@
     ]
   },
   "depends": {
-    "fabricloader": ">=0.16.9",
-    "minecraft": "1.21.1",
-    "java": ">=21"
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
   }
 }
