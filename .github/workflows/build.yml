@@ -27,6 +27,181 @@ jobs:
           cp -r extracted/yuzsuz_misafir-multiloader-template/fabric ./
           cp -r extracted/yuzsuz_misafir-multiloader-template/neoforge ./
 
+      - name: Gelişmiş oyun içi mekanikleri yaz
+        run: |
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/HauntingManager.java
+          package com.yuzsuzmisafir;
+
+          import java.util.HashSet;
+          import java.util.Set;
+
+          public class HauntingManager {
+              private final Set<Integer> collectedClueIds = new HashSet<>();
+              private boolean ritualCompleted = false;
+              private int hauntLevel = 1;
+
+              public String collectClue(int clueId) {
+                  if (ritualCompleted) {
+                      return "Lanet zaten kalktı. Köy artık huzur içinde.";
+                  }
+                  if (collectedClueIds.contains(clueId)) {
+                      return "Bu ipucu notunu (" + clueId + "/6) zaten okudun.";
+                  }
+                  collectedClueIds.add(clueId);
+                  hauntLevel = Math.min(6, 1 + collectedClueIds.size());
+                  Constants.LOG.info("İpucu toplandı: {}/{} | Lanet Seviyesi: {}", collectedClueIds.size(), Constants.REQUIRED_CLUES, hauntLevel);
+                  return "İpucu " + collectedClueIds.size() + "/6 toplandı! Gece daha da ağırlaşıyor...";
+              }
+
+              public int getCollectedClues() {
+                  return collectedClueIds.size();
+              }
+
+              public int getHauntLevel() {
+                  return ritualCompleted ? 0 : hauntLevel;
+              }
+
+              public boolean canPerformRitual() {
+                  return !ritualCompleted && collectedClueIds.size() >= Constants.REQUIRED_CLUES;
+              }
+
+              public String completeRitual() {
+                  ritualCompleted = true;
+                  hauntLevel = 0;
+                  Constants.LOG.info("Ritüel tamamlandı! Şimşek çaktı, gece sona erdi ve Yüzsüz Misafir yok oldu.");
+                  return "Ritüel tamamlandı! Köy meydanında şimşek çaktı, sis dağıldı ve lanet kalktı.";
+              }
+
+              public boolean isRitualCompleted() {
+                  return ritualCompleted;
+              }
+          }
+          EOF
+
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/item/ClueNoteItem.java
+          package com.yuzsuzmisafir.item;
+
+          import com.yuzsuzmisafir.HauntingManager;
+
+          public class ClueNoteItem {
+              private final int index;
+              private final String title;
+              private final String text;
+
+              public ClueNoteItem(int index, String title, String text) {
+                  this.index = index;
+                  this.title = title;
+                  this.text = text;
+              }
+
+              public String onRead(HauntingManager manager) {
+                  String status = manager.collectClue(index);
+                  return "[" + title + "] " + text + " (" + status + ")";
+              }
+
+              public int getIndex() { return index; }
+              public String getTitle() { return title; }
+              public String getText() { return text; }
+
+              public static ClueNoteItem[] createAllClues() {
+                  return new ClueNoteItem[] {
+                      new ClueNoteItem(1, "Düğün Davetiyesi", "Düğün gecesi köyün 20 sokağı birden karardı. Kimse davetli olmayan misafirin yüzünü göremedi."),
+                      new ClueNoteItem(2, "İmamın Günlüğü", "Çoban ateşleri sönerse ona yaklaşmayın. Sadece susup meydandaki sunağa yürüyün."),
+                      new ClueNoteItem(3, "Yırtık Mektup", "Gece yarısı boş bisiklet kendi kendine dönmeye başladığında, misafir seni izliyor demektir."),
+                      new ClueNoteItem(4, "Eski Muhtar Kaydı", "Köyü terk etmeden önce 6 notu da İmamın Evi çevresinde sakladık."),
+                      new ClueNoteItem(5, "Küllü Kağıt", "Sunağa 6 ipucu olmadan dokunma; öfkesi uyanır ve karanlık çöker."),
+                      new ClueNoteItem(6, "Son Vasiyet", "Altı mühür birleştiğinde şimşek çakacak ve Yüzsüz Misafir şafakla silinecek.")
+                  };
+              }
+          }
+          EOF
+
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/block/RitualAltarBlock.java
+          package com.yuzsuzmisafir.block;
+
+          import com.yuzsuzmisafir.Constants;
+          import com.yuzsuzmisafir.HauntingManager;
+
+          public class RitualAltarBlock {
+              public String interact(HauntingManager manager) {
+                  if (manager.isRitualCompleted()) {
+                      return "Sunak artık sakin. Köyün üzerindeki lanet kaldırıldı.";
+                  }
+                  if (manager.canPerformRitual()) {
+                      return manager.completeRitual();
+                  }
+                  int remaining = Constants.REQUIRED_CLUES - manager.getCollectedClues();
+                  return "Henüz tüm ipuçlarını toplamadın! Kalan not: " + remaining;
+              }
+
+              public boolean tryActivate(HauntingManager manager) {
+                  if (manager.canPerformRitual()) {
+                      manager.completeRitual();
+                      return true;
+                  }
+                  return false;
+              }
+          }
+          EOF
+
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/FacelessGuestEntity.java
+          package com.yuzsuzmisafir.entity;
+
+          public class FacelessGuestEntity {
+              private boolean visible = false;
+              private double distanceToPlayer = 30.0;
+              private String currentState = "HIDDEN";
+
+              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance, int hauntLevel) {
+                  this.distanceToPlayer = playerDistance;
+                  if (!isNight || villagePurified) {
+                      this.visible = false;
+                      this.currentState = "HIDDEN";
+                      return;
+                  }
+                  this.visible = true;
+                  if (playerDistance <= 6.0) {
+                      this.currentState = "WHISPER_AND_VANISH";
+                  } else if (playerDistance <= 18.0 + (hauntLevel * 2.0)) {
+                      this.currentState = "STALKING";
+                  } else {
+                      this.currentState = "WATCHING_FROM_AFAR";
+                  }
+              }
+
+              public boolean isVisible() { return visible; }
+              public double getDistanceToPlayer() { return distanceToPlayer; }
+              public String getCurrentState() { return currentState; }
+          }
+          EOF
+
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/GhostBicycleEntity.java
+          package com.yuzsuzmisafir.entity;
+
+          public class GhostBicycleEntity {
+              private boolean spinning = false;
+              private float wheelAngle = 0.0f;
+              private boolean bellRinging = false;
+
+              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance) {
+                  if (!isNight || villagePurified) {
+                      this.spinning = false;
+                      this.bellRinging = false;
+                      return;
+                  }
+                  this.spinning = playerDistance <= 25.0;
+                  this.bellRinging = playerDistance <= 10.0;
+                  if (this.spinning) {
+                      this.wheelAngle = (this.wheelAngle + 15.0f) % 360.0f;
+                  }
+              }
+
+              public boolean isSpinning() { return spinning; }
+              public float getWheelAngle() { return wheelAngle; }
+              public boolean isBellRinging() { return bellRinging; }
+          }
+          EOF
+
       - name: Alt modül build.gradle dosyalarını oluştur
         run: |
           printf '%s\n' \
