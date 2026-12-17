@@ -22,12 +22,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build mod JARs
-        run: gradle build
+      - name: Build mod JAR
+        run: gradle jar --no-daemon
 
-      - name: Upload standalone Fabric JAR for CurseForge
+      - name: Upload standalone JAR for CurseForge
         uses: actions/upload-artifact@v4
         with:
-          name: yuzsuz-misafir-fabric-jar
-          path: fabric/build/libs/fabric-0.1.0.jar
+          name: yuzsuz-misafir-jar
+          path: build/libs/*.jar
           if-no-files-found: error
