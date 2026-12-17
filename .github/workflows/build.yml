@@ -27,92 +27,143 @@ jobs:
           cp -r extracted/yuzsuz_misafir-multiloader-template/fabric ./
           cp -r extracted/yuzsuz_misafir-multiloader-template/neoforge ./
 
-      - name: Gelişmiş oyun içi mekanikleri yaz
+      - name: Beyin sagligi, halusinasyon ve jumpscare siniflarini yaz
         run: |
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/HauntingManager.java
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/SanityManager.java
           package com.yuzsuzmisafir;
 
-          import java.util.HashSet;
-          import java.util.Set;
+          public class SanityManager {
+              private int sanity = 100;
+              private String activeHallucination = "NONE";
+              private int hallucinationIntensity = 0;
 
-          public class HauntingManager {
-              private final Set<Integer> collectedClueIds = new HashSet<>();
-              private boolean ritualCompleted = false;
-              private int hauntLevel = 1;
+              public void drainSanity(int amount, String reason) {
+                  this.sanity = Math.max(0, this.sanity - amount);
+                  updateHallucinationState(reason);
+                  Constants.LOG.info("Beyin sagligi dustu (-{}): {} | Kalan: {} | Halusinasyon: {}",
+                          amount, reason, this.sanity, this.activeHallucination);
+              }
 
-              public String collectClue(int clueId) {
-                  if (ritualCompleted) {
-                      return "Lanet zaten kalktı. Köy artık huzur içinde.";
+              public void recoverSanity(int amount, boolean safeZone) {
+                  if (!safeZone && this.sanity < 40) {
+                      return;
                   }
-                  if (collectedClueIds.contains(clueId)) {
-                      return "Bu ipucu notunu (" + clueId + "/6) zaten okudun.";
+                  this.sanity = Math.min(100, this.sanity + amount);
+                  updateHallucinationState("RECOVERY");
+              }
+
+              public void updateHallucinationState(String triggerSource) {
+                  if (sanity >= 70) {
+                      this.hallucinationIntensity = 0;
+                      this.activeHallucination = "DISTANT_SHADOW_ONLY";
+                  } else if (sanity >= 40) {
+                      this.hallucinationIntensity = 1;
+                      this.activeHallucination = "CORNER_GLIMPSE_AND_BICYCLE_BELL";
+                  } else if (sanity >= 15) {
+                      this.hallucinationIntensity = 2;
+                      this.activeHallucination = "FAKE_LANTERNS_AND_FOOTSTEPS";
+                  } else {
+                      this.hallucinationIntensity = 3;
+                      this.activeHallucination = "PERIPHERAL_SHADOWS_AND_FACELESS_FLASH";
                   }
-                  collectedClueIds.add(clueId);
-                  hauntLevel = Math.min(6, 1 + collectedClueIds.size());
-                  Constants.LOG.info("İpucu toplandı: {}/{} | Lanet Seviyesi: {}", collectedClueIds.size(), Constants.REQUIRED_CLUES, hauntLevel);
-                  return "İpucu " + collectedClueIds.size() + "/6 toplandı! Gece daha da ağırlaşıyor...";
               }
 
-              public int getCollectedClues() {
-                  return collectedClueIds.size();
+              public int getSanity() {
+                  return sanity;
               }
 
-              public int getHauntLevel() {
-                  return ritualCompleted ? 0 : hauntLevel;
+              public String getActiveHallucination() {
+                  return activeHallucination;
               }
 
-              public boolean canPerformRitual() {
-                  return !ritualCompleted && collectedClueIds.size() >= Constants.REQUIRED_CLUES;
-              }
-
-              public String completeRitual() {
-                  ritualCompleted = true;
-                  hauntLevel = 0;
-                  Constants.LOG.info("Ritüel tamamlandı! Şimşek çaktı, gece sona erdi ve Yüzsüz Misafir yok oldu.");
-                  return "Ritüel tamamlandı! Köy meydanında şimşek çaktı, sis dağıldı ve lanet kalktı.";
-              }
-
-              public boolean isRitualCompleted() {
-                  return ritualCompleted;
+              public int getHallucinationIntensity() {
+                  return hallucinationIntensity;
               }
           }
           EOF
 
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/item/ClueNoteItem.java
-          package com.yuzsuzmisafir.item;
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/FacelessGuestEntity.java
+          package com.yuzsuzmisafir.entity;
 
-          import com.yuzsuzmisafir.HauntingManager;
+          public class FacelessGuestEntity {
+              private boolean visible = false;
+              private double distanceToPlayer = 30.0;
+              private String currentState = "HIDDEN";
+              private boolean jumpscareTriggered = false;
+              private String jumpscareType = "NONE";
 
-          public class ClueNoteItem {
-              private final int index;
-              private final String title;
-              private final String text;
+              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance, int hauntLevel, int sanity) {
+                  this.distanceToPlayer = playerDistance;
+                  this.jumpscareTriggered = false;
+                  this.jumpscareType = "NONE";
 
-              public ClueNoteItem(int index, String title, String text) {
-                  this.index = index;
-                  this.title = title;
-                  this.text = text;
+                  if (!isNight || villagePurified) {
+                      this.visible = false;
+                      this.currentState = "HIDDEN";
+                      return;
+                  }
+
+                  this.visible = true;
+
+                  if (playerDistance <= 4.0) {
+                      this.currentState = "JUMPSCARE_CLOSE_AMBUSH";
+                      this.jumpscareTriggered = true;
+                      this.jumpscareType = sanity < 40 ? "SCREAM_AND_BLACKOUT_FLASH" : "SUDDEN_FACELESS_STARE";
+                  } else if (playerDistance <= 6.0) {
+                      this.currentState = "WHISPER_AND_VANISH";
+                  } else if (playerDistance <= 18.0 + (hauntLevel * 2.0)) {
+                      this.currentState = "STALKING";
+                      if (sanity < 30 && playerDistance <= 10.0) {
+                          this.jumpscareTriggered = true;
+                          this.jumpscareType = "CORRIDOR_CORNER_POPUP";
+                      }
+                  } else {
+                      this.currentState = "WATCHING_FROM_AFAR";
+                  }
               }
 
-              public String onRead(HauntingManager manager) {
-                  String status = manager.collectClue(index);
-                  return "[" + title + "] " + text + " (" + status + ")";
+              public boolean isVisible() { return visible; }
+              public double getDistanceToPlayer() { return distanceToPlayer; }
+              public String getCurrentState() { return currentState; }
+              public boolean isJumpscareTriggered() { return jumpscareTriggered; }
+              public String getJumpscareType() { return jumpscareType; }
+          }
+          EOF
+
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/GhostBicycleEntity.java
+          package com.yuzsuzmisafir.entity;
+
+          public class GhostBicycleEntity {
+              private boolean spinning = false;
+              private float wheelAngle = 0.0f;
+              private boolean bellRinging = false;
+              private boolean jumpscareTriggered = false;
+
+              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance, int sanity) {
+                  this.jumpscareTriggered = false;
+
+                  if (!isNight || villagePurified) {
+                      this.spinning = false;
+                      this.bellRinging = false;
+                      return;
+                  }
+
+                  this.spinning = playerDistance <= 25.0;
+                  this.bellRinging = playerDistance <= 10.0;
+
+                  if (this.spinning) {
+                      this.wheelAngle = (this.wheelAngle + 15.0f) % 360.0f;
+                  }
+
+                  if (playerDistance <= 4.5 && sanity < 65) {
+                      this.jumpscareTriggered = true;
+                  }
               }
 
-              public int getIndex() { return index; }
-              public String getTitle() { return title; }
-              public String getText() { return text; }
-
-              public static ClueNoteItem[] createAllClues() {
-                  return new ClueNoteItem[] {
-                      new ClueNoteItem(1, "Düğün Davetiyesi", "Düğün gecesi köyün 20 sokağı birden karardı. Kimse davetli olmayan misafirin yüzünü göremedi."),
-                      new ClueNoteItem(2, "İmamın Günlüğü", "Çoban ateşleri sönerse ona yaklaşmayın. Sadece susup meydandaki sunağa yürüyün."),
-                      new ClueNoteItem(3, "Yırtık Mektup", "Gece yarısı boş bisiklet kendi kendine dönmeye başladığında, misafir seni izliyor demektir."),
-                      new ClueNoteItem(4, "Eski Muhtar Kaydı", "Köyü terk etmeden önce 6 notu da İmamın Evi çevresinde sakladık."),
-                      new ClueNoteItem(5, "Küllü Kağıt", "Sunağa 6 ipucu olmadan dokunma; öfkesi uyanır ve karanlık çöker."),
-                      new ClueNoteItem(6, "Son Vasiyet", "Altı mühür birleştiğinde şimşek çakacak ve Yüzsüz Misafir şafakla silinecek.")
-                  };
-              }
+              public boolean isSpinning() { return spinning; }
+              public float getWheelAngle() { return wheelAngle; }
+              public boolean isBellRinging() { return bellRinging; }
+              public boolean isJumpscareTriggered() { return jumpscareTriggered; }
           }
           EOF
 
@@ -123,15 +174,25 @@ jobs:
           import com.yuzsuzmisafir.HauntingManager;
 
           public class RitualAltarBlock {
+              private boolean altarJumpscare = false;
+
               public String interact(HauntingManager manager) {
+                  this.altarJumpscare = false;
+
                   if (manager.isRitualCompleted()) {
-                      return "Sunak artık sakin. Köyün üzerindeki lanet kaldırıldı.";
+                      return "Sunak artik sakin. Koyun uzerindeki lanet kaldirildi.";
                   }
                   if (manager.canPerformRitual()) {
                       return manager.completeRitual();
                   }
+
+                  this.altarJumpscare = true;
                   int remaining = Constants.REQUIRED_CLUES - manager.getCollectedClues();
-                  return "Henüz tüm ipuçlarını toplamadın! Kalan not: " + remaining;
+                  return "Sunak ters tepti! Henuz tum ipuclarini toplamadim! Kalan not: " + remaining;
+              }
+
+              public boolean isAltarJumpscare() {
+                  return altarJumpscare;
               }
 
               public boolean tryActivate(HauntingManager manager) {
@@ -144,65 +205,96 @@ jobs:
           }
           EOF
 
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/FacelessGuestEntity.java
-          package com.yuzsuzmisafir.entity;
+          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/HauntingManager.java
+          package com.yuzsuzmisafir;
 
-          public class FacelessGuestEntity {
-              private boolean visible = false;
-              private double distanceToPlayer = 30.0;
-              private String currentState = "HIDDEN";
+          import com.yuzsuzmisafir.entity.FacelessGuestEntity;
+          import com.yuzsuzmisafir.entity.GhostBicycleEntity;
+          import java.util.HashSet;
+          import java.util.Set;
 
-              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance, int hauntLevel) {
-                  this.distanceToPlayer = playerDistance;
-                  if (!isNight || villagePurified) {
-                      this.visible = false;
-                      this.currentState = "HIDDEN";
-                      return;
+          public class HauntingManager {
+              private final Set<Integer> collectedClueIds = new HashSet<>();
+              private final SanityManager sanityManager = new SanityManager();
+              private boolean ritualCompleted = false;
+              private int hauntLevel = 1;
+
+              public String collectClue(int clueId) {
+                  if (ritualCompleted) {
+                      return "Lanet zaten kalkti. Koy artik huzur icinde.";
                   }
-                  this.visible = true;
-                  if (playerDistance <= 6.0) {
-                      this.currentState = "WHISPER_AND_VANISH";
-                  } else if (playerDistance <= 18.0 + (hauntLevel * 2.0)) {
-                      this.currentState = "STALKING";
-                  } else {
-                      this.currentState = "WATCHING_FROM_AFAR";
+                  if (collectedClueIds.contains(clueId)) {
+                      return "Bu ipucu notunu (" + clueId + "/6) zaten okudun.";
                   }
+                  collectedClueIds.add(clueId);
+                  hauntLevel = Math.min(6, 1 + collectedClueIds.size());
+                  sanityManager.drainSanity(10, "CLUE_NOTE_" + clueId);
+
+                  Constants.LOG.info("Ipucu toplandi: {}/{} | Lanet: {} | Beyin Sagligi: {}",
+                          collectedClueIds.size(), Constants.REQUIRED_CLUES, hauntLevel, sanityManager.getSanity());
+                  return "Ipucu " + collectedClueIds.size() + "/6 toplandi! Beyin Sagligi: "
+                          + sanityManager.getSanity() + " | Halusinasyon: " + sanityManager.getActiveHallucination();
               }
 
-              public boolean isVisible() { return visible; }
-              public double getDistanceToPlayer() { return distanceToPlayer; }
-              public String getCurrentState() { return currentState; }
+              public String tickNightCycle(boolean isNight, double playerDistance, FacelessGuestEntity guest, GhostBicycleEntity bicycle) {
+                  guest.updateBehavior(isNight, ritualCompleted, playerDistance, hauntLevel, sanityManager.getSanity());
+                  bicycle.updateBehavior(isNight, ritualCompleted, playerDistance, sanityManager.getSanity());
+
+                  if (!isNight || ritualCompleted) {
+                      sanityManager.recoverSanity(2, true);
+                      return "Koy sessiz ve guvenli. Beyin Sagligi: " + sanityManager.getSanity();
+                  }
+
+                  if (guest.isJumpscareTriggered()) {
+                      sanityManager.drainSanity(25, "FACELESS_JUMPSCARE_" + guest.getJumpscareType());
+                      return "JUMPSCARE! (" + guest.getJumpscareType() + ") Beyin Sagligi: "
+                              + sanityManager.getSanity() + " | Halusinasyon: " + sanityManager.getActiveHallucination();
+                  }
+
+                  if (bicycle.isJumpscareTriggered()) {
+                      sanityManager.drainSanity(18, "GHOST_BICYCLE_JUMPSCARE");
+                      return "JUMPSCARE! Hayalet Bisiklet tam yaninda belirip zil caldi! Beyin Sagligi: "
+                              + sanityManager.getSanity();
+                  }
+
+                  if (bicycle.isBellRinging()) {
+                      sanityManager.drainSanity(5, "GHOST_BICYCLE_BELL");
+                      return "Hayalet Bisiklet'in zili caliyor! Halusinasyon: " + sanityManager.getActiveHallucination()
+                              + " | Beyin Sagligi: " + sanityManager.getSanity();
+                  }
+
+                  if (guest.isVisible()) {
+                      sanityManager.drainSanity(4, "FACELESS_STARE");
+                      return "Gece coktu — Yuzsuz Misafir: "
+                              + guest.getCurrentState() + " | Beyin Sagligi: " + sanityManager.getSanity()
+                              + " | Halusinasyon: " + sanityManager.getActiveHallucination();
+                  }
+
+                  return "Karanlik sokaklar sessiz. Beyin Sagligi: " + sanityManager.getSanity();
+              }
+
+              public int getCollectedClues() { return collectedClueIds.size(); }
+              public int getHauntLevel() { return ritualCompleted ? 0 : hauntLevel; }
+              public int getSanity() { return sanityManager.getSanity(); }
+              public String getActiveHallucination() { return sanityManager.getActiveHallucination(); }
+
+              public boolean canPerformRitual() {
+                  return !ritualCompleted && collectedClueIds.size() >= Constants.REQUIRED_CLUES;
+              }
+
+              public String completeRitual() {
+                  ritualCompleted = true;
+                  hauntLevel = 0;
+                  sanityManager.recoverSanity(100, true);
+                  Constants.LOG.info("Rituel tamamlandi! Simsek cakti ve Yuzsuz Misafir yok oldu.");
+                  return "Rituel tamamlandi! Sunak uzerinde simsek cakti, sis dagildi ve koyun laneti kalkti.";
+              }
+
+              public boolean isRitualCompleted() { return ritualCompleted; }
           }
           EOF
 
-          cat << 'EOF' > common/src/main/java/com/yuzsuzmisafir/entity/GhostBicycleEntity.java
-          package com.yuzsuzmisafir.entity;
-
-          public class GhostBicycleEntity {
-              private boolean spinning = false;
-              private float wheelAngle = 0.0f;
-              private boolean bellRinging = false;
-
-              public void updateBehavior(boolean isNight, boolean villagePurified, double playerDistance) {
-                  if (!isNight || villagePurified) {
-                      this.spinning = false;
-                      this.bellRinging = false;
-                      return;
-                  }
-                  this.spinning = playerDistance <= 25.0;
-                  this.bellRinging = playerDistance <= 10.0;
-                  if (this.spinning) {
-                      this.wheelAngle = (this.wheelAngle + 15.0f) % 360.0f;
-                  }
-              }
-
-              public boolean isSpinning() { return spinning; }
-              public float getWheelAngle() { return wheelAngle; }
-              public boolean isBellRinging() { return bellRinging; }
-          }
-          EOF
-
-      - name: Alt modül build.gradle dosyalarını oluştur
+      - name: Alt modul build.gradle dosyalarini olustur
         run: |
           printf '%s\n' \
             "dependencies {" \
@@ -230,7 +322,7 @@ jobs:
       - name: Derle (Common ve Fabric)
         run: gradle :common:build :fabric:build --no-daemon
 
-      - name: Derlenen JAR dosyalarını yükle
+      - name: Derlenen JAR dosyalarini yukle
         uses: actions/upload-artifact@v4
         with:
           name: yuzsuz-misafir-jars
